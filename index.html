@@ -3,7 +3,6 @@
 <head>
 <base target="_top">
 <meta charset="utf-8">
-<title>اختبر مستواك في الكاليستنكس</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
   :root { --red:#C1121F; --red2:#E5383B; --black:#0B0B0C; --card:#161618; --line:#2A2A2E; --ash:#F2F2F3; --steel:#8A8A93; --ok:#2FBF71; }
@@ -195,8 +194,9 @@ function patState(p, got) {
     else if (lo === 0 || hi === steps.length + 1) {
       var la = ans[ans.length - 1], k = 0; steps.forEach(function (s, i) { if (s.n === la.n) k = i + 1; });
       var rr = k ? Number(la.v) / Math.max(1, passOf(steps[k - 1])) : 1;
-      pos = k ? (lo === 0 ? k - jump(rr, false) : k + jump(rr, true)) : Math.floor((lo + hi) / 2);
-      if (k && CFG.maxq - ans.length === 1) pos = lo === 0 ? hi - 1 : lo + 1;
+      if (!k) pos = Math.floor((lo + hi) / 2);
+      else if (lo === 0) pos = Math.min(k - jump(rr, false), Math.max(1, Math.floor(k / 2)));
+      else pos = Math.max(k + jump(rr, true), lo + Math.ceil((steps.length - lo) / 2));
     } else pos = Math.floor((lo + hi) / 2);
     pos = Math.min(Math.max(pos, lo + 1), hi - 1);
     return { q: { type: 'q', p: p, steps: steps, pos: pos, lo: lo, hi: hi, qn: ans.length + 1 }, n: ans.length };
@@ -237,6 +237,11 @@ function offered(got) {
     .sort(function (a, b) { return secRank(a) - secRank(b); });
 }
 var LOGIC_END_MARK = 1;
+ 
+var SAVE_KEY = 'plSave1';
+function saveProg() { try { var c = {}; for (var k in S) if (k !== 'res' && k !== 'err') c[k] = S[k]; localStorage.setItem(SAVE_KEY, JSON.stringify({ t: Date.now(), S: c, LOG: LOG })); } catch (e) {} }
+function clearProg() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
+function loadProg() { try { var x = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!x || !x.LOG || !x.LOG.length || !x.S || Date.now() - x.t > 86400000) return null; return x; } catch (e) { return null; } }
 
  
 function head(title) { clear(); root.appendChild(el('h1', '', title)); }
@@ -257,6 +262,13 @@ function render() {
 function vIntro() {
   S.part = 1; S.cat = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = [];
   head(T['Placement Title']);
+  var sv = loadProg();
+  if (sv) {
+    var sb = el('div', 'tip'); sb.appendChild(el('b', '', 'عندك اختبار لسه مكمّلتوش. ')); sb.appendChild(document.createTextNode('وقفت عند حركة رقم ' + (sv.LOG.length + 1) + '. تحب تكمل من هناك؟'));
+    var cb = el('button', 'btn', 'كمّل من حيث وقفت'); cb.style.width = '100%'; cb.style.marginTop = '10px';
+    cb.onclick = function () { for (var k in sv.S) S[k] = sv.S[k]; S.res = null; S.err = ''; LOG = sv.LOG; go('tests'); };
+    sb.appendChild(cb); root.appendChild(sb);
+  }
   root.appendChild(el('p', 'muted', T['Placement Intro']));
   root.appendChild(el('p', 'muted', T['Placement Intro 2']));
   var b = el('button', 'btn', T['Placement Start']); b.style.width = '100%'; b.style.marginTop = '18px'; b.onclick = function () { go('info'); };
@@ -384,7 +396,7 @@ function vTests() {
   d.steps.forEach(function (s, i) { var c = i + 1 === d.pos ? 'here' : (i + 1 <= d.lo ? 'pass' : (i + 1 >= d.hi ? 'gone' : '')); rail.appendChild(el('i', c)); });
   q.appendChild(rail); root.appendChild(q);
   var warned = null;
-  function answer(v) { LASTT[d.p] = Date.now(); LOG.push({ p: d.p, n: step.n, v: v }); next(); }
+  function answer(v) { LASTT[d.p] = Date.now(); LOG.push({ p: d.p, n: step.n, v: v }); saveProg(); next(); }
   var bt = el('div', 'btns'), nx = el('button', 'btn', T['Placement Next']), cant = el('button', 'btn ghost', T['Placement Cant']), bk = el('button', 'btn ghost', T['Placement Back']);
   nx.onclick = function () {
     var raw = digits(inp.value).replace(',', '.').trim(), v = Number(raw), max = step.m === 'S' ? 900 : 300;
@@ -414,7 +426,7 @@ function vRest(p, secs) {
 function vTestsErr() { var e = root.querySelector('.err'); if (e) e.textContent = S.err; }
 function back() {
   if (!LOG.length) return go(S.part === 2 ? 'pick' : 'safety');
-  LOG.pop(); go('tests');
+  LOG.pop(); saveProg(); go('tests');
 }
 function vCat() {
   head(T['Placement Cat Title']);
@@ -475,7 +487,7 @@ function vResume() {
 function vSend() {
   clear(); root.appendChild(el('div', 'spin', T['Placement Sending']));
   google.script.run.withSuccessHandler(function (r) {
-    S.res = r;
+    clearProg(); S.res = r;
     if (r && r.flagged) return go('flag');
     go('result');
   }).withFailureHandler(function (e) {
@@ -511,7 +523,7 @@ function vResult() {
   var wk = el('p');
   if (P.weakest) wk.appendChild(el('span', 'tag', T['Placement Weakest'] + ': ' + P.weakest));
   if (P.strongest) wk.appendChild(el('span', 'tag', T['Placement Strongest'] + ': ' + P.strongest));
-  if (!P.weakest) wk.appendChild(el('span', 'tag', T['Placement Balanced']));
+  if (!P.weakest) wk.appendChild(el('span', 'tag', (tested.length && tested.every(function (r) { return !r.final; })) ? (T['Placement Zero'] || 'لسه محتاج تأسيس من الأساس') : T['Placement Balanced']));
   root.appendChild(wk);
   if (P.noBar) root.appendChild(el('div', 'tip', T['Placement Pull No Bar']));
   if (P.bwf && P.bwf < 1) root.appendChild(el('div', 'tip', T['Placement Heavy Note']));
