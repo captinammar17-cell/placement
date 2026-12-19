@@ -84,10 +84,11 @@ var API = "https://script.google.com/macros/s/AKfycbyEhS2hYxJAEwEM9THB3eoCX0ywHf
 function Run(s, f) { this.s = s; this.f = f; }
 Run.prototype.withSuccessHandler = function (s) { return new Run(s, this.f); };
 Run.prototype.withFailureHandler = function (f) { return new Run(this.s, f); };
-function apiCall(n, args, s, f) {
+function apiCall(n, args, s, f, tried) {
   fetch(API, { method: "POST", headers: { "Content-Type": "text/plain;charset=utf-8" }, body: JSON.stringify({ fn: n, args: args }) })
     .then(function (r) { return r.json(); })
-    .then(function (j) { if (j && j.ok) { if (s) s(j.data); } else if (f) f(new Error((j && j.error) || "")); }, function () { if (f) f(new Error("")); });
+    .then(function (j) { if (j && j.ok) { if (s) s(j.data); } else if (f) f(new Error((j && j.error) || "")); },
+      function () { if (!tried && n === "plResume") { setTimeout(function () { apiCall(n, args, s, f, true); }, 1500); } else if (f) f(new Error("")); });
 }
 Run.prototype.plResume = function (x) { apiCall("plResume", [x], this.s, this.f); };
 Run.prototype.plSubmit = function (x) { apiCall("plSubmit", [x], this.s, this.f); };
@@ -589,11 +590,28 @@ function drawCard(P, done) {
 render();
 
 }
+var FALLBACK = API + "?placement=1" + (window.location.search ? "&" + window.location.search.slice(1) : "");
+var __loaded = false, __gone = false;
+function __goOld() {
+  if (__loaded || __gone) return;
+  __gone = true;
+  var r = document.getElementById("root");
+  try {
+    while (r.firstChild) r.removeChild(r.firstChild);
+    var p = document.createElement("p"); p.className = "muted"; p.textContent = "جاري فتح النسخة التانية من الصفحة...";
+    var a = document.createElement("a"); a.href = FALLBACK; a.textContent = "لو ماحصلش حاجة اضغط هنا"; a.style.display = "block"; a.style.marginTop = "12px";
+    r.appendChild(p); r.appendChild(a);
+  } catch (e) {}
+  try { window.location.replace(FALLBACK); } catch (e2) { window.location.href = FALLBACK; }
+}
+setTimeout(__goOld, 15000);
 fetch(API + "?placementcfg=1").then(function (r) { return r.json(); }).then(function (j) {
   if (!j || !j.cfg) throw new Error("cfg");
+  if (__gone) return;
+  __loaded = true;
   document.getElementById("logo").src = j.logo;
   __boot(j.cfg, j.logo);
-}).catch(function (e) { var r = document.getElementById("root"); r.textContent = "مش قادر يحمّل الصفحة. اتأكد من النت وجرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; });
+}).catch(function (e) { if (__loaded) { var r = document.getElementById("root"); r.textContent = "حصلت مشكلة في الصفحة. جرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; } else { __goOld(); } });
 </script>
 </body>
 </html>
