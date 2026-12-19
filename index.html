@@ -604,14 +604,19 @@ function __goOld() {
   } catch (e) {}
   try { window.location.replace(FALLBACK); } catch (e2) { window.location.href = FALLBACK; }
 }
-setTimeout(__goOld, 15000);
-fetch(API + "?placementcfg=1").then(function (r) { return r.json(); }).then(function (j) {
-  if (!j || !j.cfg) throw new Error("cfg");
-  if (__gone) return;
-  __loaded = true;
-  document.getElementById("logo").src = j.logo;
-  __boot(j.cfg, j.logo);
-}).catch(function (e) { if (__loaded) { var r = document.getElementById("root"); r.textContent = "حصلت مشكلة في الصفحة. جرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; } else { __goOld(); } });
+var __ANDROID = /Android/i.test(navigator.userAgent || "");
+if (__ANDROID) {
+  __goOld();
+} else {
+  setTimeout(__goOld, 15000);
+  fetch(API + "?placementcfg=1").then(function (r) { return r.json(); }).then(function (j) {
+    if (!j || !j.cfg) throw new Error("cfg");
+    if (__gone) return;
+    __loaded = true;
+    document.getElementById("logo").src = j.logo;
+    __boot(j.cfg, j.logo);
+  }).catch(function (e) { if (__loaded) { var r = document.getElementById("root"); r.textContent = "حصلت مشكلة في الصفحة. جرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; } else { __goOld(); } });
+}
 </script>
 </body>
 </html>
