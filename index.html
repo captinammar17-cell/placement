@@ -96,7 +96,7 @@ var google = { script: { run: new Run(null, null) } };
 var CFG, T, L, LOGO = "";
 function __boot(cfg, logo) {
 CFG = cfg; T = CFG.t; L = CFG.L; LOGO = logo;
-var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'', wtrain:'' };
+var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'', wtrain:'', wset:{} };
 var LOG = [];
 var root = document.getElementById('root');
 
@@ -258,7 +258,7 @@ var LOGIC_END_MARK = 1;
 var SAVE_KEY = 'plSave1';
 function saveProg() { try { var c = {}; for (var k in S) if (k !== 'res' && k !== 'err') c[k] = S[k]; localStorage.setItem(SAVE_KEY, JSON.stringify({ t: Date.now(), S: c, LOG: LOG })); } catch (e) {} }
 function clearProg() { try { localStorage.removeItem(SAVE_KEY); } catch (e) {} }
-function loadProg() { try { var x = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!x || !x.LOG || !x.LOG.length || !x.S || Date.now() - x.t > 86400000) return null; return x; } catch (e) { return null; } }
+function loadProg() { try { var x = JSON.parse(localStorage.getItem(SAVE_KEY) || 'null'); if (!x || !x.LOG || !x.S || (!x.LOG.length && !Object.keys(x.S.wset || {}).length) || Date.now() - x.t > 86400000) return null; return x; } catch (e) { return null; } }
 
  
 function head(title) { clear(); root.appendChild(el('h1', '', title)); }
@@ -278,7 +278,7 @@ function render() {
   if (S.view === 'sendfail') return vSendFail();
 }
 function vIntro() {
-  S.part = 1; S.cat = ''; S.wtrain = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = [];
+  S.part = 1; S.cat = ''; S.wtrain = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = []; S.wset = {};
   head(T['Placement Title']);
   var sv = loadProg();
   if (sv) {
@@ -371,7 +371,7 @@ function vSafety() {
   nx.onclick = function () {
     if (!S.regions.length || !S.heart) { S.err = T['Placement Err Required']; return render(); }
     if (!S.consent) { S.err = T['Placement Err Consent']; return render(); }
-    LOG = []; S.sel = []; S.pickDone = false; S.cat = '';
+    LOG = []; S.wset = {}; S.sel = []; S.pickDone = false; S.cat = '';
     var flagged = S.regions.indexOf(CFG.none) < 0 || S.heart === 'Yes';
     if (flagged) return go('send');
     if (S.part === 2) return go('cat');
@@ -385,42 +385,48 @@ function next() {
   if (d.type === 'q') return go('tests');
   go('send');
 }
+/* Weighted test: the page sets the load from his bodyweight, he does the set now and writes the reps.
+ * first = % of bodyweight in set 1, second = % in the last set (only when he reached 12 in set 1). Coach's numbers: Pull-Up 25, Dip 30. */
+var WSETS = { 'Weighted Pull-Up': { first: 25, second: 40 }, 'Weighted Dip': { first: 30, second: 45 }, 'Weighted Muscle-Up': { first: 10, second: 0 } }, WCAP = 12;
+function wKg(bw, pct) { return Math.max(2.5, Math.round(bw * pct / 100 / 2.5) * 2.5); }
+function wPct(bw, kg, r, R) { return r > 0 ? 100 * ((bw + kg) * (1 + r / 30) / (1 + R / 30) - bw) / bw : -100; }
 function vWDirect(d) {
   clear();
-  var ws = d.ws, bw = Number(digits(S.wt)) || 0, R = passOf(ws[0]), warned = null;
-  root.appendChild(el('p', 'need', 'اختبار باور بوزن إضافي'));
+  var ws = d.ws, bw = Number(digits(S.wt)) || 0, R = passOf(ws[0]), c = WSETS[d.p] || { first: 20, second: 40 };
+  if (!S.wset) S.wset = {};
+  var done = S.wset[d.p] || [], two = done.length > 0, kg = wKg(bw, two ? c.second : c.first), kg2 = c.second ? wKg(bw, c.second) : 0;
+  root.appendChild(el('p', 'need', two ? 'السيت التاني والأخير' : (kg2 ? 'السيت الأول' : 'سيت واحد بس')));
   root.appendChild(el('div', 'ex', d.p));
-  root.appendChild(el('p', 'need', 'اكتب أحسن set عملته بوزن إضافي (غير وزن جسمك) بتكرارات نضيفة. مش لازم نجرب دلوقتي، قولنا اللي عملته فعلًا.'));
-  var sd = el('div', 'std'); sd.appendChild(el('b', '', T['Placement Standard'] + ' ')); sd.appendChild(document.createTextNode('كل تكرار نضيف: نزول كامل وصعود كامل من غير تأرجح. الوزن الإضافي بس (حزام Dip أو Weight Vest أو شنطة).')); root.appendChild(sd);
+  var wb = el('div', 'ex', 'وزن إضافي ' + kg + ' كجم'); wb.dir = 'rtl'; wb.style.direction = 'rtl'; wb.style.textAlign = 'right'; root.appendChild(wb);
+  root.appendChild(el('p', 'need', 'فوق وزن جسمك. علقه ونفذ السيت دلوقتي.'));
+  var ul = el('ul', 'std'); ul.style.paddingInlineStart = '30px';
+  (two ? ['هات أقصى تكرارات نضيفة عندك. ده آخر سيت في التمرين.', 'وقف قبل ما الفورم يبوظ.', 'لو مجبتش ولا تكرار اكتب 0. السيت الأول محسوب لك.']
+    : kg2 ? ['هات أقصى تكرارات نضيفة، لكن لو وصلت ' + WCAP + ' وقف فورًا. متكملش ومتجيبش آخرك.', 'لو وصلت ' + WCAP + ': وفر جهدك، لأن لسه عليك سيت أخير أتقل (' + kg2 + ' كجم) بعد الراحة.', 'لو وقفت قبل ' + WCAP + ': خلاص، التمرين ده خلص.']
+    : ['هات أقصى تكرارات نضيفة عندك.', 'وقف قبل ما الفورم يبوظ.']).concat(['نزول كامل وصعود كامل من غير تأرجح.', 'صور السيت وابعته للكابتن. مستواك مبدئي لحد ما يشوفه.'])
+    .forEach(function (x) { ul.appendChild(el('li', '', x)); });
+  root.appendChild(ul);
   if (ws[0].safe) { var sf = el('div', 'tip'); sf.appendChild(el('b', '', T['Placement Safety Label'] + ' ')); sf.appendChild(document.createTextNode(ws[0].safe)); root.appendChild(sf); }
-  var ik = el('input', 'num'); ik.type = 'text'; ik.setAttribute('inputmode', 'decimal'); ik.placeholder = '0'; ik.setAttribute('aria-label', 'الوزن الإضافي بالكيلو');
   var ir = el('input', 'num'); ir.type = 'text'; ir.setAttribute('inputmode', 'numeric'); ir.placeholder = '0'; ir.setAttribute('aria-label', 'عدد التكرارات');
-  var f1 = el('div', 'f'); f1.appendChild(el('label', '', 'الوزن الإضافي بالكيلو')); f1.appendChild(ik); root.appendChild(f1);
-  var f2 = el('div', 'f'); f2.appendChild(el('label', '', 'عدد التكرارات النضيفة في الـ set ده (من 1 لـ 12)')); f2.appendChild(ir); root.appendChild(f2);
+  var f = el('div', 'f'); f.appendChild(el('label', '', 'عملت كام تكرار؟')); f.appendChild(ir); root.appendChild(f);
   root.appendChild(errBox());
-  var lastKg = 0, lastR = 0;
-  function put(k, v) { var e = { p: d.p, n: ws[k].n, v: v, d: 1, kg: lastKg, r: lastR }; LOG.push(e); }
-  function finishWith(idx) {
-    if (idx >= 0) put(idx, passOf(ws[idx]));
-    if (idx + 1 < ws.length) put(idx + 1, 0);
-    saveProg(); next();
-  }
-  var bt = el('div', 'btns'), nx = el('button', 'btn', T['Placement Next']), none = el('button', 'btn ghost', 'معملتهاش بوزن قبل كده'), bk = el('button', 'btn ghost', T['Placement Back']);
+  var bt = el('div', 'btns'), nx = el('button', 'btn', T['Placement Next']), bk = el('button', 'btn ghost', T['Placement Back']);
   nx.onclick = function () {
-    var kg = Number(digits(ik.value).replace(',', '.').trim()), rp = Number(digits(ir.value).trim());
-    if (!isFinite(kg) || !isFinite(rp) || ik.value.trim() === '' || ir.value.trim() === '' || kg <= 0 || kg > 300 || rp < 1 || rp > 12 || Math.floor(rp) !== rp) { S.err = 'اكتب الوزن الإضافي بالكيلو (أكبر من صفر) وعدد التكرارات من 1 لـ 12.'; return vTestsErr(); }
+    var t = digits(ir.value).trim(), r = Number(t);
     if (!(bw > 0)) { S.err = T['Placement Err Required']; return vTestsErr(); }
-    lastKg = kg; lastR = rp;
-    var est = (bw + kg) * (1 + rp / 30) / (1 + R / 30) - bw, pct = 100 * est / bw, idx = -1;
-    ws.forEach(function (s, i) { if (s.pct <= pct) idx = i; });
-    var top = ws[ws.length - 1].pct;
-    if (pct > 1.25 * top && warned !== kg) { warned = kg; S.err = 'الرقم ده كبير جدًا (حوالي ' + Math.round(pct) + '% من وزن جسمك). متأكد؟ اضغط التالي تاني لو أكيد، والمدرب ممكن يطلب فيديو.'; return vTestsErr(); }
-    finishWith(idx);
+    if (t === '' || !isFinite(r) || r < 0 || r > 30 || Math.floor(r) !== r) { S.err = 'اكتب عدد التكرارات رقم صحيح. لو ولا تكرار اكتب 0.'; return vTestsErr(); }
+    if (!two && kg2 && r > WCAP) { S.err = 'المطلوب توقف عند ' + WCAP + '. لو عملت أكتر، اكتب ' + WCAP + '.'; return vTestsErr(); }
+    S.err = ''; LASTT[d.p] = Date.now();
+    done = done.concat([{ kg: kg, r: r }]); S.wset[d.p] = done;
+    if (!two && kg2 && r === WCAP) { saveProg(); return go('tests'); }
+    var pct = Math.max.apply(null, done.map(function (x) { return wPct(bw, x.kg, x.r, R); })), idx = -1;
+    ws.forEach(function (s, i) { if (s.pct <= pct + 0.5) idx = i; });
+    if (idx >= 0) LOG.push({ p: d.p, n: ws[idx].n, v: passOf(ws[idx]), d: 1 });
+    if (idx + 1 < ws.length) LOG.push({ p: d.p, n: ws[idx + 1].n, v: 0, d: 1 });
+    saveProg(); next();
   };
-  none.onclick = function () { finishWith(-1); };
-  bk.onclick = function () { back(); };
-  bt.appendChild(nx); bt.appendChild(none); bt.appendChild(bk); root.appendChild(bt);
-  window.scrollTo(0, 0); try { ik.focus(); } catch (e) {}
+  bk.onclick = function () { if (two) { S.wset[d.p] = []; saveProg(); return go('tests'); } back(); };
+  bt.appendChild(nx); bt.appendChild(bk); root.appendChild(bt);
+  window.scrollTo(0, 0);
 }
 function vTests() {
   var d = derive(activeList());
@@ -487,7 +493,7 @@ function vTestsErr() { var e = root.querySelector('.err'); if (e) e.textContent 
 function back() {
   if (!LOG.length) return go(S.part === 2 ? 'pick' : 'safety');
   var last = LOG[LOG.length - 1];
-  if (last.d) { while (LOG.length && LOG[LOG.length - 1].d && LOG[LOG.length - 1].p === last.p) LOG.pop(); } else LOG.pop();
+  if (last.d) { while (LOG.length && LOG[LOG.length - 1].d && LOG[LOG.length - 1].p === last.p) LOG.pop(); if (S.wset) S.wset[last.p] = []; } else LOG.pop();
   saveProg(); go('tests');
 }
 function vCat() {
@@ -495,7 +501,7 @@ function vCat() {
   root.appendChild(el('p', 'muted', T['Placement Cat Help']));
   Object.keys(CFG.cats).forEach(function (k) {
     var b = el('button', 'btn', T[CFG.cats[k].text] || k); b.style.width = '100%'; b.style.marginTop = '12px';
-    b.onclick = function () { S.cat = k; S.wtrain = ''; S.sel = []; S.pickDone = false; LOG = []; go('pick'); };
+    b.onclick = function () { S.cat = k; S.wtrain = ''; S.sel = []; S.pickDone = false; LOG = []; S.wset = {}; go('pick'); };
     root.appendChild(b);
   });
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']); bk.onclick = function () { go('safety'); };
@@ -504,8 +510,8 @@ function vCat() {
 function vWTrain() {
   head(T[CFG.cats[S.cat].text] || S.cat);
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
-  bk.onclick = function () { S.wtrain = ''; LOG = []; go('cat'); };
-  root.appendChild(el('p', 'muted', 'بتتمرن بوزن إضافي (حزام Dip أو Weight Vest أو شنطة) في العقلة أو المتوازي؟'));
+  bk.onclick = function () { S.wtrain = ''; LOG = []; S.wset = {}; go('cat'); };
+  root.appendChild(el('p', 'muted', 'معاك دلوقتي وزن إضافي تعلقه في العقلة أو المتوازي (حزام Dip أو Weight Vest أو شنطة)؟ لو لأ، هنختبرك في باقي الباور من غير أوزان.'));
   var y = el('button', 'btn', 'آه'), n = el('button', 'btn ghost', 'لأ');
   y.style.width = '100%'; y.style.marginTop = '12px'; n.style.width = '100%'; n.style.marginTop = '10px';
   y.onclick = function () { S.wtrain = 'yes'; saveProg(); render(); };
@@ -517,7 +523,7 @@ function vPick() {
   var list = offered(S.seed).filter(function (p) { return !(S.cat === 'Power' && S.wtrain === 'no' && p.indexOf('Weighted') === 0); });
   head(T[CFG.cats[S.cat].text] || S.cat);
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
-  bk.onclick = function () { LOG = []; go('cat'); };
+  bk.onclick = function () { LOG = []; S.wset = {}; go('cat'); };
   if (!list.length) { root.appendChild(el('div', 'tip', T['Placement Nothing Offered'])); bt.appendChild(bk); root.appendChild(bt); return; }
   root.appendChild(el('p', 'muted', T['Placement Unlock Help'] || T['Placement Optional Help']));
   root.appendChild(el('p', 'need', (T['Placement Pick Max'] || '').replace('{n}', CFG.maxsel)));
@@ -527,14 +533,15 @@ function vPick() {
   nx.onclick = function () {
     S.sel = S.sel.filter(function (p) { return list.indexOf(p) >= 0; });
     if (!S.sel.length) { S.err = T['Placement Pick Min']; return render(); }
-    S.pickDone = true; LOG = []; next();
+    S.pickDone = true; LOG = []; S.wset = {}; next();
   };
   bt.appendChild(nx); bt.appendChild(bk); root.appendChild(bt);
 }
 function payload() {
   var answers = {};
   var wl = {};
-  LOG.forEach(function (a) { (answers[a.p] = answers[a.p] || []).push({ n: a.n, v: a.v }); if (a.d && a.kg && !wl[a.p]) wl[a.p] = a.kg + ' كجم x ' + a.r; });
+  LOG.forEach(function (a) { (answers[a.p] = answers[a.p] || []).push({ n: a.n, v: a.v }); });
+  Object.keys(S.wset || {}).forEach(function (p) { if (S.wset[p].length) wl[p] = S.wset[p].map(function (x) { return x.kg + ' كجم x ' + x.r; }).join(' ثم '); });
     return { name: S.name.trim(), phone: S.phone, age: digits(S.age), exp: S.exp, goal: S.goal, days: S.days, equip: S.equip, regions: S.regions, heart: S.heart, hist: S.hist, mob: S.mob, consent: S.consent, wt: digits(S.wt), ht: digits(S.ht), part: S.part, cat: S.cat, sel: S.sel, answers: answers, wl: wl, hp: S.hp };
 }
 function errMsg(e) { return String(e && e.message || '').replace(/^Error:\s*/, '').replace(/^Exception:\s*/, ''); }
@@ -551,7 +558,7 @@ function vResume() {
     nx.disabled = true;
     google.script.run.withSuccessHandler(function (r) {
       S.part = 2; S.first = r.first || ''; S.mob = r.mob || {}; S.equip = r.equip || []; S.wt = String(r.wt); S.ht = String(r.ht); S.exp = r.exp || ''; S.seed = r.got || {};
-      S.regions = []; S.heart = ''; S.consent = false; S.hist = ''; S.sel = []; S.cat = ''; S.pickDone = false; LOG = [];
+      S.regions = []; S.heart = ''; S.consent = false; S.hist = ''; S.sel = []; S.cat = ''; S.pickDone = false; LOG = []; S.wset = {};
       go('safety');
     }).withFailureHandler(function (e) { S.err = errMsg(e) || T['Placement Err Server']; S.view = 'resume'; render(); }).plResume(S.phone);
   };
@@ -564,7 +571,7 @@ function vSendFail() {
   root.appendChild(el('div', 'err', S.err || T['Placement Err Server']));
   root.appendChild(el('p', 'muted', 'إجاباتك محفوظة ومش هتتسأل تاني. اضغط جرب تاني.'));
   var b = el('button', 'btn', 'جرب تاني'); b.style.width = '100%'; b.style.marginTop = '12px'; b.onclick = function () { go('send'); };
-  var r = el('button', 'btn ghost', 'ابدأ من الأول'); r.style.width = '100%'; r.style.marginTop = '10px'; r.onclick = function () { clearProg(); LOG = []; go('intro'); };
+  var r = el('button', 'btn ghost', 'ابدأ من الأول'); r.style.width = '100%'; r.style.marginTop = '10px'; r.onclick = function () { clearProg(); LOG = []; S.wset = {}; go('intro'); };
   root.appendChild(b); root.appendChild(r);
 }
 function vSend() {
@@ -623,9 +630,9 @@ function vResult() {
   var cols = el('div', 'cols');
   tested.forEach(function (r) {
     var c = el('div', 'col'), st = el('div', 'st'), n = Math.min(top, 14);
-    var filled = r.level ? Math.max(1, Math.round(r.level / top * n)) : (r.final ? 1 : 0);
+    var filled = r.level ? Math.max(1, Math.round(r.level / top * n)) : (r.final ? Math.max(1, Math.round(r.final / r.total * n)) : 0);
     for (var i = 1; i <= n; i++) st.appendChild(el('i', i === filled ? 'top' : (i < filled ? 'on' : '')));
-    c.appendChild(st); c.appendChild(el('div', 'nm', r.name)); c.appendChild(el('div', 'lv', r.level ? LW + ' ' + r.level : '0')); cols.appendChild(c);
+    c.appendChild(st); c.appendChild(el('div', 'nm', r.name)); c.appendChild(el('div', 'lv', r.level ? LW + ' ' + r.level : (r.final ? r.final + '/' + r.total : '0'))); cols.appendChild(c);
   });
   root.appendChild(cols);
   if (P.noBar) root.appendChild(el('div', 'tip', T['Placement Pull No Bar']));
@@ -635,10 +642,13 @@ function vResult() {
     var d = el('div', 'row'), p = el('div', 'p');
     p.appendChild(ltr(r.name + ': ' + (r.final ? r.ex : T['Placement Not Yet']) + (r.level ? '  (' + LW + ' ' + r.level + ')' : '')));
     d.appendChild(p);
-    if (r.final && r.done) d.appendChild(el('div', 'nx', T['Placement Did'] + ': ' + r.done + ' ' + unitOf(r.unit)));
+    var wd = (S.wset && S.wset[r.name]) || [];
+    if (wd.length) d.appendChild(el('div', 'nx', T['Placement Did'] + ': ' + wd.map(function (x) { return x.r + ' تكرار بـ ' + x.kg + ' كجم'; }).join('، وبعدها ')));
+    else if (r.final && r.done) d.appendChild(el('div', 'nx', T['Placement Did'] + ': ' + r.done + ' ' + unitOf(r.unit)));
     if (r.next) {
       var nx = el('div', 'nx'); nx.appendChild(document.createTextNode(T['Placement Next Step'] + ': ')); nx.appendChild(ltr(r.next));
       if (r.need) {
+        if (wd.length) r.tried = null;
         var gap = (r.tried !== null && r.tried !== undefined) ? Math.max(0, Math.round((r.need - r.tried) * 10) / 10) : 0;
         nx.appendChild(document.createTextNode(' (' + T['Placement Need Short'] + ' ' + r.need + ' ' + unitOf(r.nunit) + (r.tried !== null && r.tried !== undefined ? '، ' + T['Placement Reached'] + ' ' + r.tried + (gap > 0 ? '، ' + fill(T['Placement Gap'], { g: gap + ' ' + unitOf(r.nunit) }) : '') : '') + ')'));
       }
@@ -696,7 +706,7 @@ function drawCard(P, done) {
   g.direction = 'rtl'; g.fillStyle = '#F2F2F3'; g.font = '800 96px Cairo, Tahoma, Arial, sans-serif'; g.fillText(P.first || T['Placement Result Title'] || '', W / 2, 400);
   var rows = P.rows.filter(function (r) { return r.tested; }).slice(0, 8), n = rows.length || 1, gap = 20, cw = Math.min(110, (W - 160 - gap * (n - 1)) / n), x0 = (W - (cw * n + gap * (n - 1))) / 2;
   rows.forEach(function (r, i) {
-    var x = x0 + i * (cw + gap), rungs = 14, rh = 30, rg = 8, base = 1130, filled = r.level ? Math.max(1, Math.round(r.level / (P.top || 12) * rungs)) : (r.final ? 1 : 0);
+    var x = x0 + i * (cw + gap), rungs = 14, rh = 30, rg = 8, base = 1130, filled = r.level ? Math.max(1, Math.round(r.level / (P.top || 12) * rungs)) : (r.final ? Math.max(1, Math.round(r.final / r.total * rungs)) : 0);
     for (var k = 1; k <= rungs; k++) {
       var y = base - k * (rh + rg);
       g.fillStyle = k === filled ? '#E5383B' : (k < filled ? '#7A2024' : '#2A2A2E');
@@ -704,7 +714,7 @@ function drawCard(P, done) {
       g.fillRect(x, y, cw, rh); g.shadowBlur = 0;
     }
     g.fillStyle = '#F2F2F3'; g.font = '700 24px Arial, sans-serif'; g.fillText(r.name.length > 11 ? r.name.slice(0, 10) + '.' : r.name, x + cw / 2, base + 52);
-    g.fillStyle = '#8A8A93'; g.font = '600 24px Arial, sans-serif'; g.fillText(r.level ? 'Level ' + r.level : '0', x + cw / 2, base + 88);
+    g.fillStyle = '#8A8A93'; g.font = '600 24px Arial, sans-serif'; g.fillText(r.level ? 'Level ' + r.level : (r.final ? r.final + '/' + r.total : '0'), x + cw / 2, base + 88);
   });
   var img = new Image();
   function finish() { try { cv.toBlob(function (b) { done(cv.toDataURL('image/png'), b); }, 'image/png'); } catch (e) { try { done(cv.toDataURL('image/png'), null); } catch (e2) {} } }
