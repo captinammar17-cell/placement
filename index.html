@@ -398,25 +398,30 @@ function vWDirect(d) {
   root.appendChild(el('p', 'need', two ? 'السيت التاني والأخير' : (kg2 ? 'السيت الأول' : 'سيت واحد بس')));
   root.appendChild(el('div', 'ex', d.p));
   var wb = el('div', 'ex', 'وزن إضافي ' + kg + ' كجم'); wb.dir = 'rtl'; wb.style.direction = 'rtl'; wb.style.textAlign = 'right'; root.appendChild(wb);
-  root.appendChild(el('p', 'need', 'فوق وزن جسمك. علقه ونفذ السيت دلوقتي.'));
+  root.appendChild(el('p', 'need', 'فوق وزن جسمك. علقه ونفذ السيت دلوقتي. لو معندكش الوزن ده بالظبط، علق أقرب وزن عندك واكتبه تحت.'));
   var ul = el('ul', 'std'); ul.style.paddingInlineStart = '30px';
   (two ? ['هات أقصى تكرارات نضيفة عندك. ده آخر سيت في التمرين.', 'وقف قبل ما الفورم يبوظ.', 'لو مجبتش ولا تكرار اكتب 0. السيت الأول محسوب لك.']
-    : kg2 ? ['هات أقصى تكرارات نضيفة، لكن لو وصلت ' + WCAP + ' وقف فورًا. متكملش ومتجيبش آخرك.', 'لو وصلت ' + WCAP + ': وفر جهدك، لأن لسه عليك سيت أخير أتقل (' + kg2 + ' كجم) بعد الراحة.', 'لو وقفت قبل ' + WCAP + ': خلاص، التمرين ده خلص.']
+    : kg2 ? ['هات أقصى تكرارات نضيفة، لكن لو وصلت ' + WCAP + ' وقف فورًا. متكملش ومتجيبش آخرك.', 'لو وصلت ' + WCAP + ': وفر جهدك، لأن لسه عليك سيت أخير أتقل (حوالي ' + kg2 + ' كجم) بعد الراحة.', 'لو وقفت قبل ' + WCAP + ': خلاص، التمرين ده خلص.']
     : ['هات أقصى تكرارات نضيفة عندك.', 'وقف قبل ما الفورم يبوظ.']).concat(['نزول كامل وصعود كامل من غير تأرجح.', 'صور السيت وابعته للكابتن. مستواك مبدئي لحد ما يشوفه.'])
     .forEach(function (x) { ul.appendChild(el('li', '', x)); });
   root.appendChild(ul);
   if (ws[0].safe) { var sf = el('div', 'tip'); sf.appendChild(el('b', '', T['Placement Safety Label'] + ' ')); sf.appendChild(document.createTextNode(ws[0].safe)); root.appendChild(sf); }
+  var ik = el('input', 'num'); ik.type = 'text'; ik.setAttribute('inputmode', 'decimal'); ik.value = String(kg); ik.setAttribute('aria-label', 'الوزن اللي علقته بالكيلو');
+  var fk = el('div', 'f'); fk.appendChild(el('label', '', 'الوزن اللي علقته فعلًا (كجم)')); fk.appendChild(ik); root.appendChild(fk);
   var ir = el('input', 'num'); ir.type = 'text'; ir.setAttribute('inputmode', 'numeric'); ir.placeholder = '0'; ir.setAttribute('aria-label', 'عدد التكرارات');
   var f = el('div', 'f'); f.appendChild(el('label', '', 'عملت كام تكرار؟')); f.appendChild(ir); root.appendChild(f);
   root.appendChild(errBox());
   var bt = el('div', 'btns'), nx = el('button', 'btn', T['Placement Next']), bk = el('button', 'btn ghost', T['Placement Back']);
   nx.onclick = function () {
-    var t = digits(ir.value).trim(), r = Number(t);
+    var t = digits(ir.value).trim(), r = Number(t), tk = digits(ik.value).replace(/[,٫]/g, '.').trim(), uk = Number(tk), mx = Math.round(kg * 1.25 / 2.5) * 2.5 + 2.5;
     if (!(bw > 0)) { S.err = T['Placement Err Required']; return vTestsErr(); }
+    if (tk === '' || !isFinite(uk) || uk <= 0) { S.err = 'اكتب الوزن اللي علقته بالكيلو.'; return vTestsErr(); }
+    if (uk > mx) { S.err = 'الوزن ده أتقل من المطلوب بكتير. المطلوب ' + kg + ' كجم، وأقصى حاجة ' + mx + ' كجم.'; return vTestsErr(); }
+    if (two && r > 0 && uk <= done[0].kg) { S.err = 'السيت الأخير لازم يبقى أتقل من الأول (' + done[0].kg + ' كجم). لو معندكش أتقل، سيب الوزن زي ما هو واكتب 0 تكرار.'; return vTestsErr(); }
     if (t === '' || !isFinite(r) || r < 0 || r > 30 || Math.floor(r) !== r) { S.err = 'اكتب عدد التكرارات رقم صحيح. لو ولا تكرار اكتب 0.'; return vTestsErr(); }
     if (!two && kg2 && r > WCAP) { S.err = 'المطلوب توقف عند ' + WCAP + '. لو عملت أكتر، اكتب ' + WCAP + '.'; return vTestsErr(); }
     S.err = ''; LASTT[d.p] = Date.now();
-    done = done.concat([{ kg: kg, r: r }]); S.wset[d.p] = done;
+    done = done.concat([{ kg: uk, r: r }]); S.wset[d.p] = done;
     if (!two && kg2 && r === WCAP) { saveProg(); return go('tests'); }
     var pct = Math.max.apply(null, done.map(function (x) { return wPct(bw, x.kg, x.r, R); })), idx = -1;
     ws.forEach(function (s, i) { if (s.pct <= pct + 0.5) idx = i; });
