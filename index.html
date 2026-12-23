@@ -527,37 +527,78 @@ function vFlag() {
 function vResult() {
   var P = S.res.profile; clear();
   if (!P) return vFlag();
+  var fill = function (t, o) { var x = String(t || ''); Object.keys(o).forEach(function (k) { x = x.split('{' + k + '}').join(o[k]); }); return x; };
+  var unitOf = function (u) { return u === 'S' ? T['Placement Sec Unit'] : T['Placement Rep Unit']; };
+  var LW = T['Placement Level Word'] || 'Level', top = P.top || 12;
+  var box = function (title, body, extra) {
+    var b = el('div', 'tip'); var h = el('div', '', title); h.style.fontWeight = '800'; h.style.marginBottom = '6px'; b.appendChild(h);
+    if (body) b.appendChild(el('div', '', body));
+    if (extra) b.appendChild(extra);
+    root.appendChild(b); return b;
+  };
   root.appendChild(el('h1', '', T['Placement Result Title'] + (P.first ? ' يا ' + P.first : '')));
   var tested = P.rows.filter(function (r) { return r.tested; });
-  if (P.part === 1) root.appendChild(el('div', 'tip', P.gate ? String(T['Placement P1 Pass']).replace('{h}', P.wait) : String(T['Placement P1 Hold']).replace('{w}', P.weakest || 'حركة من الأساسيات')));
+  
+  if (P.base) box(T['Placement Base Title'] + ': ' + LW + ' ' + P.base + (P.baseName ? ' (' + P.baseName + ')' : ''), T['Placement Base Help']);
+  if (P.part === 1 && P.gate) {
+    var names = [];
+    Object.keys(P.unlock || {}).forEach(function (c) { (P.unlock[c] || []).forEach(function (n) { if (names.indexOf(n) < 0) names.push(n); }); });
+    var b2 = box(T['Placement P2 Title'], fill(T['Placement P2 Body'], { h: P.wait }));
+    if (names.length) { var l2 = el('div', '', fill(T['Placement P2 Opens'], { l: '' })); l2.style.marginTop = '8px'; l2.appendChild(ltr(names.join('  -  '))); b2.appendChild(l2); }
+  } else if (P.part === 1) {
+    var rows0 = P.gateRows || [], okN = rows0.filter(function (g) { return g.ok; }).length;
+    var b3 = box(T['Placement Gate Closed Title'], fill(T['Placement Gate Closed Body'], { g: P.gateLv || 4, a: okN, t: rows0.length, n: P.gateNeed || 3 }));
+    rows0.filter(function (g) { return !g.ok; }).forEach(function (g) {
+      var d = el('div', '', fill(T['Placement Gate Need'], { p: g.name, l: g.level, g: P.gateLv || 4, ex: '' })); d.style.marginTop = '6px';
+      if (g.target) d.appendChild(ltr(g.target)); b3.appendChild(d);
+    });
+  } else if (P.part === 2) box(T['Placement P2 Done'], '');
+  
   var cols = el('div', 'cols');
   tested.forEach(function (r) {
-    var c = el('div', 'col'), st = el('div', 'st'), n = Math.min(r.total, 14);
-    var filled = r.final ? Math.max(1, Math.round(r.final / r.total * n)) : 0;
+    var c = el('div', 'col'), st = el('div', 'st'), n = Math.min(top, 14);
+    var filled = r.level ? Math.max(1, Math.round(r.level / top * n)) : (r.final ? 1 : 0);
     for (var i = 1; i <= n; i++) st.appendChild(el('i', i === filled ? 'top' : (i < filled ? 'on' : '')));
-    c.appendChild(st); c.appendChild(el('div', 'nm', r.name)); c.appendChild(el('div', 'lv', r.final + '/' + r.total)); cols.appendChild(c);
+    c.appendChild(st); c.appendChild(el('div', 'nm', r.name)); c.appendChild(el('div', 'lv', r.level ? LW + ' ' + r.level : '0')); cols.appendChild(c);
   });
   root.appendChild(cols);
-  var wk = el('p');
-  if (P.weakest) wk.appendChild(el('span', 'tag', T['Placement Weakest'] + ': ' + P.weakest));
-  if (P.strongest) wk.appendChild(el('span', 'tag', T['Placement Strongest'] + ': ' + P.strongest));
-  if (!P.weakest) wk.appendChild(el('span', 'tag', (tested.length && tested.every(function (r) { return !r.final; })) ? (T['Placement Zero'] || 'لسه محتاج تأسيس من الأساس') : T['Placement Balanced']));
-  root.appendChild(wk);
   if (P.noBar) root.appendChild(el('div', 'tip', T['Placement Pull No Bar']));
   if (P.bwf && P.bwf < 1) root.appendChild(el('div', 'tip', T['Placement Heavy Note']));
-  var unitOf = function (u) { return u === 'S' ? T['Placement Sec Unit'] : T['Placement Rep Unit']; };
+  
   tested.forEach(function (r) {
-    var d = el('div', 'row'), p = el('div', 'p'); p.appendChild(ltr(r.name + ': ' + (r.final ? r.ex : T['Placement Not Yet']))); d.appendChild(p);
+    var d = el('div', 'row'), p = el('div', 'p');
+    p.appendChild(ltr(r.name + ': ' + (r.final ? r.ex : T['Placement Not Yet']) + (r.level ? '  (' + LW + ' ' + r.level + ')' : '')));
+    d.appendChild(p);
     if (r.final && r.done) d.appendChild(el('div', 'nx', T['Placement Did'] + ': ' + r.done + ' ' + unitOf(r.unit)));
     if (r.next) {
       var nx = el('div', 'nx'); nx.appendChild(document.createTextNode(T['Placement Next Step'] + ': ')); nx.appendChild(ltr(r.next));
-      if (r.need) nx.appendChild(document.createTextNode(' (' + T['Placement Need Short'] + ' ' + r.need + ' ' + unitOf(r.nunit) + (r.tried !== null && r.tried !== undefined ? '، ' + T['Placement Reached'] + ' ' + r.tried : '') + ')'));
+      if (r.need) {
+        var gap = (r.tried !== null && r.tried !== undefined) ? Math.max(0, Math.round((r.need - r.tried) * 10) / 10) : 0;
+        nx.appendChild(document.createTextNode(' (' + T['Placement Need Short'] + ' ' + r.need + ' ' + unitOf(r.nunit) + (r.tried !== null && r.tried !== undefined ? '، ' + T['Placement Reached'] + ' ' + r.tried + (gap > 0 ? '، ' + fill(T['Placement Gap'], { g: gap + ' ' + unitOf(r.nunit) }) : '') : '') + ')'));
+      }
       d.appendChild(nx);
+    }
+    if (P.base && r.kind === 'Always' && r.level) {
+      var diff = r.level - P.base;
+      if (diff >= 2) d.appendChild(el('div', 'nx', T['Placement Rel Strong']));
+      else if (diff <= -2) d.appendChild(el('div', 'nx', T['Placement Rel Weak']));
     }
     root.appendChild(d);
   });
+  
   var wr = P.weakest ? tested.filter(function (r) { return r.name === P.weakest; })[0] : null;
-  if (wr && wr.next) { var gl = el('div', 'tip'); gl.appendChild(document.createTextNode(T['Placement Goal'] + ' (' + wr.name + '): ')); gl.appendChild(ltr(wr.next)); root.appendChild(gl); }
+  if (wr && wr.next) { var fb = box(T['Placement Focus Title'], fill(T['Placement Focus Body'], { p: wr.name, ex: '' })); var ex = fb.lastChild; ex.appendChild(ltr(wr.next)); }
+  else if (!P.weakest) root.appendChild(el('div', 'tip', (tested.length && tested.every(function (r) { return !r.final; })) ? (T['Placement Zero'] || 'لسه محتاج تأسيس من الأساس') : T['Placement Balanced']));
+  
+  if (P.part === 1 && P.locked && P.locked.length) {
+    var lk = box(T['Placement Locked Title'], '');
+    P.locked.forEach(function (x) {
+      var d = el('div', ''); d.style.marginTop = '6px';
+      var m = x.miss[0] || { p: '', ex: '' }; var t = fill(T['Placement Locked Row'], { n: '\u0001', ex: '\u0002', p: m.p });
+      var a = t.split('\u0001'); d.appendChild(document.createTextNode('')); d.appendChild(ltr(x.name)); var rest = a[1] || ''; var b = rest.split('\u0002');
+      d.appendChild(document.createTextNode(b[0])); d.appendChild(ltr(m.ex)); d.appendChild(document.createTextNode(b[1] || '')); lk.appendChild(d);
+    });
+  }
   if (P.video) {
     root.appendChild(el('div', 'tip', String(T['Placement Video Ask']).replace('{ex}', P.video)));
     var vl = waLink(T['Placement Video Msg'] + ' ' + P.video);
@@ -577,7 +618,7 @@ function vResult() {
     }
   });
   root.appendChild(el('p', 'muted', T['Placement Card Hint']));
-  var wl = waLink(tested.map(function (r) { return r.name + ' ' + r.final + '/' + r.total; }).join(' | ')); if (wl) { var a = el('a', 'wa', T['Placement WhatsApp Button']); a.href = wl; a.target = '_blank'; a.rel = 'noopener'; root.appendChild(a); }
+  var wl = waLink(tested.map(function (r) { return r.name + ' ' + (r.level ? 'L' + r.level : 0) + ' (' + r.final + '/' + r.total + ')'; }).join(' | ')); if (wl) { var a2 = el('a', 'wa', T['Placement WhatsApp Button']); a2.href = wl; a2.target = '_blank'; a2.rel = 'noopener'; root.appendChild(a2); }
 }
  
 function drawCard(P, done) {
@@ -589,7 +630,7 @@ function drawCard(P, done) {
   g.direction = 'rtl'; g.fillStyle = '#F2F2F3'; g.font = '800 96px Cairo, Tahoma, Arial, sans-serif'; g.fillText(P.first || T['Placement Result Title'] || '', W / 2, 400);
   var rows = P.rows.filter(function (r) { return r.tested; }).slice(0, 8), n = rows.length || 1, gap = 20, cw = Math.min(110, (W - 160 - gap * (n - 1)) / n), x0 = (W - (cw * n + gap * (n - 1))) / 2;
   rows.forEach(function (r, i) {
-    var x = x0 + i * (cw + gap), rungs = 14, rh = 30, rg = 8, base = 1130, filled = r.final ? Math.max(1, Math.round(r.final / r.total * rungs)) : 0;
+    var x = x0 + i * (cw + gap), rungs = 14, rh = 30, rg = 8, base = 1130, filled = r.level ? Math.max(1, Math.round(r.level / (P.top || 12) * rungs)) : (r.final ? 1 : 0);
     for (var k = 1; k <= rungs; k++) {
       var y = base - k * (rh + rg);
       g.fillStyle = k === filled ? '#E5383B' : (k < filled ? '#7A2024' : '#2A2A2E');
@@ -597,7 +638,7 @@ function drawCard(P, done) {
       g.fillRect(x, y, cw, rh); g.shadowBlur = 0;
     }
     g.fillStyle = '#F2F2F3'; g.font = '700 24px Arial, sans-serif'; g.fillText(r.name.length > 11 ? r.name.slice(0, 10) + '.' : r.name, x + cw / 2, base + 52);
-    g.fillStyle = '#8A8A93'; g.font = '600 24px Arial, sans-serif'; g.fillText(r.final + '/' + r.total, x + cw / 2, base + 88);
+    g.fillStyle = '#8A8A93'; g.font = '600 24px Arial, sans-serif'; g.fillText(r.level ? 'Level ' + r.level : '0', x + cw / 2, base + 88);
   });
   var img = new Image();
   function finish() { try { cv.toBlob(function (b) { done(cv.toDataURL('image/png'), b); }, 'image/png'); } catch (e) { try { done(cv.toDataURL('image/png'), null); } catch (e2) {} } }
@@ -607,33 +648,11 @@ function drawCard(P, done) {
 render();
 
 }
-var FALLBACK = API + "?placement=1" + (window.location.search ? "&" + window.location.search.slice(1) : "");
-var __loaded = false, __gone = false;
-function __goOld() {
-  if (__loaded || __gone) return;
-  __gone = true;
-  var r = document.getElementById("root");
-  try {
-    while (r.firstChild) r.removeChild(r.firstChild);
-    var p = document.createElement("p"); p.className = "muted"; p.textContent = "جاري فتح النسخة التانية من الصفحة...";
-    var a = document.createElement("a"); a.href = FALLBACK; a.textContent = "لو ماحصلش حاجة اضغط هنا"; a.style.display = "block"; a.style.marginTop = "12px";
-    r.appendChild(p); r.appendChild(a);
-  } catch (e) {}
-  try { window.location.replace(FALLBACK); } catch (e2) { window.location.href = FALLBACK; }
-}
-var __ANDROID = /Android/i.test(navigator.userAgent || "");
-if (__ANDROID) {
-  __goOld();
-} else {
-  setTimeout(__goOld, 15000);
-  fetch(API + "?placementcfg=1").then(function (r) { return r.json(); }).then(function (j) {
-    if (!j || !j.cfg) throw new Error("cfg");
-    if (__gone) return;
-    __loaded = true;
-    document.getElementById("logo").src = j.logo;
-    __boot(j.cfg, j.logo);
-  }).catch(function (e) { if (__loaded) { var r = document.getElementById("root"); r.textContent = "حصلت مشكلة في الصفحة. جرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; } else { __goOld(); } });
-}
+fetch(API + "?placementcfg=1").then(function (r) { return r.json(); }).then(function (j) {
+  if (!j || !j.cfg) throw new Error("cfg");
+  document.getElementById("logo").src = j.logo;
+  __boot(j.cfg, j.logo);
+}).catch(function (e) { var r = document.getElementById("root"); r.textContent = "مش قادر يحمّل الصفحة. اتأكد من النت وجرب تاني. (" + String((e && e.message) || e).slice(0, 60) + ")"; });
 </script>
 </body>
 </html>
