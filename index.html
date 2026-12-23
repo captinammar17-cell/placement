@@ -96,7 +96,7 @@ var google = { script: { run: new Run(null, null) } };
 var CFG, T, L, LOGO = "";
 function __boot(cfg, logo) {
 CFG = cfg; T = CFG.t; L = CFG.L; LOGO = logo;
-var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'' };
+var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'', wtrain:'' };
 var LOG = [];
 var root = document.getElementById('root');
 
@@ -187,15 +187,25 @@ function startPos(p, steps) {
  
 function jump(r, up) { if (up) return r >= 1.5 ? 3 : (r >= 1.2 ? 2 : 1); return r < 0.4 ? 3 : (r < 0.75 ? 2 : 1); }
  
+function wState(p, steps) {
+  var ans = LOG.filter(function (a) { return a.p === p; }), pre = steps.filter(function (s) { return !s.w; }), ws = steps.filter(function (s) { return s.w; });
+  if (pre.length && !ans.some(function (a) { return a.n === pre[0].n; })) return { q: { type: 'q', p: p, steps: steps, pos: steps.indexOf(pre[0]) + 1, lo: 0, hi: steps.length + 1, qn: 1 }, n: 0 };
+  if (pre.length && ans.filter(function (a) { return a.n === pre[0].n; })[0].v < passOf(pre[0])) return { final: 0 };
+  if (!ans.some(function (a) { return a.d; })) return { q: { type: 'q', direct: true, p: p, steps: steps, ws: ws, qn: ans.length + 1 }, n: ans.length };
+  var f = 0; ans.forEach(function (a) { var st = steps.filter(function (x) { return x.n === a.n; })[0]; if (st && a.v >= passOf(st) && st.n > f) f = st.n; });
+  return { final: f };
+}
+function capOf(p) { return (S.part === 2 && p.indexOf('Weighted') !== 0) ? 2 : CFG.maxq; }
 function patState(p, got) {
   var steps = filt(p, got); if (!steps.length) return { none: true, final: 0 };
+  if (L.by[p].group === 'Power' && steps.some(function (s) { return s.w; })) return wState(p, steps);
   var ans = LOG.filter(function (a) { return a.p === p; }), lo = 0, hi = steps.length + 1;
   ans.forEach(function (a) {
     var pos = 0; steps.forEach(function (s, i) { if (s.n === a.n) pos = i + 1; });
     if (!pos) return;
     if (a.v >= passOf(steps[pos - 1])) lo = Math.max(lo, pos); else hi = Math.min(hi, pos);
   });
-  if (hi - lo > 1 && ans.length < CFG.maxq) {
+  if (hi - lo > 1 && ans.length < capOf(p)) {
     var pos;
     if (ans.length === 0) pos = startPos(p, steps);
     else if (lo === 0 || hi === steps.length + 1) {
@@ -268,7 +278,7 @@ function render() {
   if (S.view === 'sendfail') return vSendFail();
 }
 function vIntro() {
-  S.part = 1; S.cat = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = [];
+  S.part = 1; S.cat = ''; S.wtrain = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = [];
   head(T['Placement Title']);
   var sv = loadProg();
   if (sv) {
@@ -375,13 +385,51 @@ function next() {
   if (d.type === 'q') return go('tests');
   go('send');
 }
+function vWDirect(d) {
+  clear();
+  var ws = d.ws, bw = Number(digits(S.wt)) || 0, R = passOf(ws[0]), warned = null;
+  root.appendChild(el('p', 'need', 'اختبار باور بوزن إضافي'));
+  root.appendChild(el('div', 'ex', d.p));
+  root.appendChild(el('p', 'need', 'اكتب أحسن set عملته بوزن إضافي (غير وزن جسمك) بتكرارات نضيفة. مش لازم نجرب دلوقتي، قولنا اللي عملته فعلًا.'));
+  var sd = el('div', 'std'); sd.appendChild(el('b', '', T['Placement Standard'] + ' ')); sd.appendChild(document.createTextNode('كل تكرار نضيف: نزول كامل وصعود كامل من غير تأرجح. الوزن الإضافي بس (حزام Dip أو Weight Vest أو شنطة).')); root.appendChild(sd);
+  if (ws[0].safe) { var sf = el('div', 'tip'); sf.appendChild(el('b', '', T['Placement Safety Label'] + ' ')); sf.appendChild(document.createTextNode(ws[0].safe)); root.appendChild(sf); }
+  var ik = el('input', 'num'); ik.type = 'text'; ik.setAttribute('inputmode', 'decimal'); ik.placeholder = '0'; ik.setAttribute('aria-label', 'الوزن الإضافي بالكيلو');
+  var ir = el('input', 'num'); ir.type = 'text'; ir.setAttribute('inputmode', 'numeric'); ir.placeholder = '0'; ir.setAttribute('aria-label', 'عدد التكرارات');
+  var f1 = el('div', 'f'); f1.appendChild(el('label', '', 'الوزن الإضافي بالكيلو')); f1.appendChild(ik); root.appendChild(f1);
+  var f2 = el('div', 'f'); f2.appendChild(el('label', '', 'عدد التكرارات النضيفة في الـ set ده (من 1 لـ 12)')); f2.appendChild(ir); root.appendChild(f2);
+  root.appendChild(errBox());
+  var lastKg = 0, lastR = 0;
+  function put(k, v) { var e = { p: d.p, n: ws[k].n, v: v, d: 1, kg: lastKg, r: lastR }; LOG.push(e); }
+  function finishWith(idx) {
+    if (idx >= 0) put(idx, passOf(ws[idx]));
+    if (idx + 1 < ws.length) put(idx + 1, 0);
+    saveProg(); next();
+  }
+  var bt = el('div', 'btns'), nx = el('button', 'btn', T['Placement Next']), none = el('button', 'btn ghost', 'معملتهاش بوزن قبل كده'), bk = el('button', 'btn ghost', T['Placement Back']);
+  nx.onclick = function () {
+    var kg = Number(digits(ik.value).replace(',', '.').trim()), rp = Number(digits(ir.value).trim());
+    if (!isFinite(kg) || !isFinite(rp) || ik.value.trim() === '' || ir.value.trim() === '' || kg <= 0 || kg > 300 || rp < 1 || rp > 12 || Math.floor(rp) !== rp) { S.err = 'اكتب الوزن الإضافي بالكيلو (أكبر من صفر) وعدد التكرارات من 1 لـ 12.'; return vTestsErr(); }
+    if (!(bw > 0)) { S.err = T['Placement Err Required']; return vTestsErr(); }
+    lastKg = kg; lastR = rp;
+    var est = (bw + kg) * (1 + rp / 30) / (1 + R / 30) - bw, pct = 100 * est / bw, idx = -1;
+    ws.forEach(function (s, i) { if (s.pct <= pct) idx = i; });
+    var top = ws[ws.length - 1].pct;
+    if (pct > 1.25 * top && warned !== kg) { warned = kg; S.err = 'الرقم ده كبير جدًا (حوالي ' + Math.round(pct) + '% من وزن جسمك). متأكد؟ اضغط التالي تاني لو أكيد، والمدرب ممكن يطلب فيديو.'; return vTestsErr(); }
+    finishWith(idx);
+  };
+  none.onclick = function () { finishWith(-1); };
+  bk.onclick = function () { back(); };
+  bt.appendChild(nx); bt.appendChild(none); bt.appendChild(bk); root.appendChild(bt);
+  window.scrollTo(0, 0); try { ik.focus(); } catch (e) {}
+}
 function vTests() {
   var d = derive(activeList());
   if (d.type !== 'q') return next();
   var wait = Math.ceil((REST_MS - (Date.now() - (LASTT[d.p] || 0))) / 1000);
   if (LASTT[d.p] && wait > 0 && !RESTDONE[d.p + '|' + LOG.length]) return vRest(d.p, wait);
+  if (d.direct) return vWDirect(d);
   clear();
-  var est = 0; activeList().forEach(function (p) { var n = filt(p, {}).length; if (n) est += Math.min(CFG.maxq, Math.ceil(Math.log(n + 1) / Math.LN2)); });
+  var est = 0; activeList().forEach(function (p) { var n = filt(p, {}).length; if (n) est += Math.min(capOf(p), Math.ceil(Math.log(n + 1) / Math.LN2)); });
   est = Math.max(est, LOG.length + 1);
   var pr = el('div', 'prog'), pb = el('b'); pb.style.width = Math.min(95, Math.round(100 * LOG.length / est)) + '%'; pr.appendChild(pb); root.appendChild(pr);
   root.appendChild(el('p', 'need', (T['Placement Progress'] || '').replace('{n}', LOG.length + 1).replace('{m}', est)));
@@ -425,6 +473,9 @@ function vRest(p, secs) {
   root.appendChild(el('p', 'need', 'ارتاح قبل ما نكمل ' + p + '. الراحة الكاملة بتخلي رقمك أدق، فمتستعجلش.'));
   function fmt(s) { var m = Math.floor(s / 60), r = s % 60; return m + ':' + (r < 10 ? '0' : '') + r; }
   var c = el('div', 'ex', fmt(secs)); root.appendChild(c);
+  var sk = el('button', 'btn ghost', 'اتخطى الراحة'); sk.style.width = '100%'; sk.style.marginTop = '12px';
+  sk.onclick = function () { secs = 0; RESTDONE[p + '|' + LOG.length] = 1; vTests(); };
+  root.appendChild(sk);
   var id = setInterval(function () {
     secs--;
     if (!document.body.contains(c)) { clearInterval(id); return; }
@@ -435,21 +486,35 @@ function vRest(p, secs) {
 function vTestsErr() { var e = root.querySelector('.err'); if (e) e.textContent = S.err; }
 function back() {
   if (!LOG.length) return go(S.part === 2 ? 'pick' : 'safety');
-  LOG.pop(); saveProg(); go('tests');
+  var last = LOG[LOG.length - 1];
+  if (last.d) { while (LOG.length && LOG[LOG.length - 1].d && LOG[LOG.length - 1].p === last.p) LOG.pop(); } else LOG.pop();
+  saveProg(); go('tests');
 }
 function vCat() {
   head(T['Placement Cat Title']);
   root.appendChild(el('p', 'muted', T['Placement Cat Help']));
   Object.keys(CFG.cats).forEach(function (k) {
     var b = el('button', 'btn', T[CFG.cats[k].text] || k); b.style.width = '100%'; b.style.marginTop = '12px';
-    b.onclick = function () { S.cat = k; S.sel = []; S.pickDone = false; LOG = []; go('pick'); };
+    b.onclick = function () { S.cat = k; S.wtrain = ''; S.sel = []; S.pickDone = false; LOG = []; go('pick'); };
     root.appendChild(b);
   });
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']); bk.onclick = function () { go('safety'); };
   bt.appendChild(bk); root.appendChild(bt);
 }
+function vWTrain() {
+  head(T[CFG.cats[S.cat].text] || S.cat);
+  var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
+  bk.onclick = function () { S.wtrain = ''; LOG = []; go('cat'); };
+  root.appendChild(el('p', 'muted', 'بتتمرن بوزن إضافي (حزام Dip أو Weight Vest أو شنطة) في العقلة أو المتوازي؟'));
+  var y = el('button', 'btn', 'آه'), n = el('button', 'btn ghost', 'لأ');
+  y.style.width = '100%'; y.style.marginTop = '12px'; n.style.width = '100%'; n.style.marginTop = '10px';
+  y.onclick = function () { S.wtrain = 'yes'; saveProg(); render(); };
+  n.onclick = function () { S.wtrain = 'no'; saveProg(); render(); };
+  root.appendChild(y); root.appendChild(n); bt.appendChild(bk); root.appendChild(bt);
+}
 function vPick() {
-  var list = offered(S.seed);
+  if (S.cat === 'Power' && !S.wtrain) return vWTrain();
+  var list = offered(S.seed).filter(function (p) { return !(S.cat === 'Power' && S.wtrain === 'no' && p.indexOf('Weighted') === 0); });
   head(T[CFG.cats[S.cat].text] || S.cat);
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
   bk.onclick = function () { LOG = []; go('cat'); };
@@ -468,8 +533,9 @@ function vPick() {
 }
 function payload() {
   var answers = {};
-  LOG.forEach(function (a) { (answers[a.p] = answers[a.p] || []).push({ n: a.n, v: a.v }); });
-    return { name: S.name.trim(), phone: S.phone, age: digits(S.age), exp: S.exp, goal: S.goal, days: S.days, equip: S.equip, regions: S.regions, heart: S.heart, hist: S.hist, mob: S.mob, consent: S.consent, wt: digits(S.wt), ht: digits(S.ht), part: S.part, cat: S.cat, sel: S.sel, answers: answers, hp: S.hp };
+  var wl = {};
+  LOG.forEach(function (a) { (answers[a.p] = answers[a.p] || []).push({ n: a.n, v: a.v }); if (a.d && a.kg && !wl[a.p]) wl[a.p] = a.kg + ' كجم x ' + a.r; });
+    return { name: S.name.trim(), phone: S.phone, age: digits(S.age), exp: S.exp, goal: S.goal, days: S.days, equip: S.equip, regions: S.regions, heart: S.heart, hist: S.hist, mob: S.mob, consent: S.consent, wt: digits(S.wt), ht: digits(S.ht), part: S.part, cat: S.cat, sel: S.sel, answers: answers, wl: wl, hp: S.hp };
 }
 function errMsg(e) { return String(e && e.message || '').replace(/^Error:\s*/, '').replace(/^Exception:\s*/, ''); }
 function vResume() {
