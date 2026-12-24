@@ -28,7 +28,7 @@
   .chip.on { background:var(--red); border-color:var(--red); color:#fff; }
   .consent { display:flex; gap:10px; align-items:flex-start; margin:20px 0 4px; line-height:1.7; font-size:15px; }
   .consent input { width:20px; height:20px; margin-top:5px; flex:none; }
-  .btns { display:flex; gap:10px; margin-top:18px; }
+  .btns { display:flex; flex-wrap:wrap; gap:10px; margin-top:18px; }
   .btn { flex:1; border:0; border-radius:12px; background:var(--red); color:#fff; font:inherit; font-weight:700; font-size:18px; padding:14px; cursor:pointer; }
   .btn.ghost { flex:none; background:transparent; border:1px solid var(--line); color:var(--steel); padding:14px 20px; }
   .btn:disabled { opacity:.55; }
@@ -72,6 +72,13 @@
   .std { border-right:3px solid var(--red); padding:4px 10px; margin:8px 0; font-size:14px; line-height:1.7; color:var(--ash); }
   .wa { display:block; text-align:center; margin-top:14px; background:#1FA855; color:#fff; padding:13px; border-radius:12px; text-decoration:none; font-weight:700; }
   .flag { border:1px solid var(--red); border-radius:14px; padding:18px; margin-top:16px; background:#1D1416; }
+  .cl { display:flex; flex-direction:column; gap:8px; margin:14px 0; }
+  .clr { display:flex; gap:8px; align-items:stretch; }
+  .clb { flex:1; min-width:0; display:flex; justify-content:space-between; align-items:center; gap:12px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--ash); font:inherit; font-weight:700; padding:13px 14px; cursor:pointer; text-align:right; }
+  .clb:active { border-color:var(--red2); }
+  .clb small { color:var(--steel); font-weight:400; font-size:14px; flex:none; }
+  .clb .ltr { text-align:right; }
+  .clv { flex:none; display:flex; align-items:center; padding:0 12px; border:1px solid var(--line); border-radius:12px; color:var(--red2); text-decoration:none; font-size:14px; }
   .spin { text-align:center; padding:60px 10px; color:var(--steel); }
 </style>
 </head>
@@ -96,7 +103,7 @@ var google = { script: { run: new Run(null, null) } };
 var CFG, T, L, LOGO = "";
 function __boot(cfg, logo) {
 CFG = cfg; T = CFG.t; L = CFG.L; LOGO = logo;
-var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'', wtrain:'', wset:{} };
+var S = { name:'', phone:'', age:'', wt:'', ht:'', exp:'', goal:'', days:'', equip:[], regions:[], heart:'', hist:'', mob:{}, consent:false, hp:'', sel:[], pickDone:false, view:'intro', err:'', res:null, part:1, cat:'', seed:{}, first:'', wtrain:'', wset:{}, claim:{}, again:{} };
 var LOG = [];
 var root = document.getElementById('root');
 
@@ -195,6 +202,8 @@ function wState(p, steps) {
   var f = 0; ans.forEach(function (a) { var st = steps.filter(function (x) { return x.n === a.n; })[0]; if (st && a.v >= passOf(st) && st.n > f) f = st.n; });
   return { final: f };
 }
+function claims(p) { return S.part === 2 && p.indexOf('Weighted') !== 0; }
+function claimNext(k, r, n) { return r >= 1.6 && k + 2 <= n ? k + 2 : (r >= 1 ? k + 1 : k - 1); }
 function capOf(p) { return (S.part === 2 && p.indexOf('Weighted') !== 0) ? 2 : CFG.maxq; }
 function patState(p, got) {
   var steps = filt(p, got); if (!steps.length) return { none: true, final: 0 };
@@ -205,6 +214,19 @@ function patState(p, got) {
     if (!pos) return;
     if (a.v >= passOf(steps[pos - 1])) lo = Math.max(lo, pos); else hi = Math.min(hi, pos);
   });
+  if (claims(p)) {
+    // part 2: he picks his step first, then two sets at most: that step, and the one after it or before it
+    if (!ans.length && (S.claim || {})[p] === undefined) return { q: { type: 'q', claim: true, p: p, steps: steps, qn: 0 }, n: 0 };
+    if (ans.length < 2) {
+      var at = 0, k0 = 0;
+      if (!ans.length) { steps.forEach(function (s, i) { if (s.n <= S.claim[p]) at = i + 1; }); at = at || 1; }
+      else { steps.forEach(function (s, i) { if (s.n === ans[0].n) k0 = i + 1; }); at = claimNext(k0, Number(ans[0].v) / Math.max(1, passOf(steps[k0 - 1] || steps[0])), steps.length); }
+      if (at >= 1 && at <= steps.length) return { q: { type: 'q', p: p, steps: steps, pos: at, lo: lo, hi: hi, qn: ans.length + 1 }, n: ans.length };
+    }
+    // both sets failed: no third set, he picks the step he does fresh, from the easier ones only
+    if (!lo && hi > 1 && hi <= steps.length && ans.length >= 2 && (S.again || {})[p] === undefined) return { q: { type: 'q', claim: true, again: true, p: p, steps: steps.slice(0, hi - 1), qn: 0 }, n: ans.length };
+    return { final: lo ? steps[lo - 1].n : 0 };
+  }
   if (hi - lo > 1 && ans.length < capOf(p)) {
     var pos;
     if (ans.length === 0) pos = startPos(p, steps);
@@ -278,7 +300,7 @@ function render() {
   if (S.view === 'sendfail') return vSendFail();
 }
 function vIntro() {
-  S.part = 1; S.cat = ''; S.wtrain = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = []; S.wset = {};
+  S.part = 1; S.cat = ''; S.wtrain = ''; S.seed = {}; S.sel = []; S.pickDone = false; LOG = []; S.wset = {}; S.claim = {}; S.again = {};
   head(T['Placement Title']);
   var sv = loadProg();
   if (sv) {
@@ -371,7 +393,7 @@ function vSafety() {
   nx.onclick = function () {
     if (!S.regions.length || !S.heart) { S.err = T['Placement Err Required']; return render(); }
     if (!S.consent) { S.err = T['Placement Err Consent']; return render(); }
-    LOG = []; S.wset = {}; S.sel = []; S.pickDone = false; S.cat = '';
+    LOG = []; S.wset = {}; S.claim = {}; S.again = {}; S.sel = []; S.pickDone = false; S.cat = '';
     var flagged = S.regions.indexOf(CFG.none) < 0 || S.heart === 'Yes';
     if (flagged) return go('send');
     if (S.part === 2) return go('cat');
@@ -390,6 +412,27 @@ function next() {
 var WSETS = { 'Weighted Pull-Up': { first: 25, second: 40 }, 'Weighted Dip': { first: 30, second: 45 }, 'Weighted Muscle-Up': { first: 10, second: 0 } }, WCAP = 12;
 function wKg(bw, pct) { return Math.max(2.5, Math.round(bw * pct / 100 / 2.5) * 2.5); }
 function wPct(bw, kg, r, R) { return r > 0 ? 100 * ((bw + kg) * (1 + r / 30) / (1 + R / 30) - bw) / bw : -100; }
+function vClaim(d) {
+  clear();
+  if (d.again) root.appendChild(el('p', 'need', 'السيتين خلصوا، ومش هتعمل سيت تالت.')); else root.appendChild(el('p', 'need', 'المهارة ' + (S.sel.filter(function (p) { return (S.claim || {})[p] !== undefined; }).length + 1) + ' من ' + S.sel.length));
+  root.appendChild(el('div', 'ex', d.p));
+  root.appendChild(el('h2', '', d.again ? 'إيه الخطوة اللي بتعملها نضيف وإنت مرتاح؟' : 'إيه أصعب خطوة بتعملها نضيف؟'));
+  root.appendChild(el('p', 'need', d.again ? 'اختار من الخطوات الأسهل. كابتن عمار هيتأكد منها في أول حصة.' : 'اختار اللي بتوصل فيها للرقم المكتوب جنبها، مش اللي بتحاول فيها. من غير ما تجرب دلوقتي. هتختبرها هي وخطوة واحدة جنبها بس.'));
+  var box = el('div', 'cl'); box.setAttribute('role', 'group');
+  function row(n, name, need, video) {
+    var w = el('div', 'clr'), b = el('button', 'clb'); b.type = 'button';
+    b.appendChild(el('span', name.charAt(0) > '~' ? '' : 'ltr', name)); if (need) b.appendChild(el('small', '', need));
+    b.onclick = function () { if (!S.claim) S.claim = {}; if (!S.again) S.again = {}; if (d.again) { S.again[d.p] = n; if (n) LOG.push({ p: d.p, n: n, v: passOf(d.steps.filter(function (x) { return x.n === n; })[0]) }); } else S.claim[d.p] = n; saveProg(); go('tests'); };
+    w.appendChild(b);
+    if (video) { var a = el('a', 'clv', 'فيديو'); a.href = video; a.target = '_blank'; a.rel = 'noopener'; a.setAttribute('aria-label', 'فيديو ' + name); w.appendChild(a); }
+    box.appendChild(w);
+  }
+  row(0, d.again ? 'ولا واحدة منهم' : 'ولا واحدة منهم، لسه ببدأ', '', '');
+  d.steps.forEach(function (s) { row(s.n, s.ex, passOf(s) + ' ' + (s.m === 'S' ? T['Placement Sec Unit'] : T['Placement Rep Unit']), s.video); });
+  root.appendChild(box);
+  var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']); bk.onclick = function () { back(); };
+  bt.appendChild(bk); root.appendChild(bt); window.scrollTo(0, 0);
+}
 function vWDirect(d) {
   clear();
   var ws = d.ws, bw = Number(digits(S.wt)) || 0, R = passOf(ws[0]), c = WSETS[d.p] || { first: 20, second: 40 };
@@ -436,18 +479,24 @@ function vWDirect(d) {
 function vTests() {
   var d = derive(activeList());
   if (d.type !== 'q') return next();
+  if (d.claim) return vClaim(d);
   var wait = Math.ceil((REST_MS - (Date.now() - (LASTT[d.p] || 0))) / 1000);
   if (LASTT[d.p] && wait > 0 && !RESTDONE[d.p + '|' + LOG.length]) return vRest(d.p, wait);
   if (d.direct) return vWDirect(d);
   clear();
-  var est = 0; activeList().forEach(function (p) { var n = filt(p, {}).length; if (n) est += Math.min(capOf(p), Math.ceil(Math.log(n + 1) / Math.LN2)); });
+  var est = 0; activeList().forEach(function (p) { var n = filt(p, S.part === 2 ? (S.seed || {}) : {}).length; if (n) est += claims(p) ? 2 : Math.min(capOf(p), Math.ceil(Math.log(n + 1) / Math.LN2)); });
   est = Math.max(est, LOG.length + 1);
   var pr = el('div', 'prog'), pb = el('b'); pb.style.width = Math.min(95, Math.round(100 * LOG.length / est)) + '%'; pr.appendChild(pb); root.appendChild(pr);
   root.appendChild(el('p', 'need', (T['Placement Progress'] || '').replace('{n}', LOG.length + 1).replace('{m}', est)));
   var step = d.steps[d.pos - 1], q = el('div', 'q'), main = el('div', 'main');
   main.appendChild(el('p', 'pat', d.p + ' (' + d.qn + ')'));
   main.appendChild(el('div', 'ex', step.ex));
-  main.appendChild(el('p', 'need', T['Placement Test Hint']));
+  if (claims(d.p)) {
+    var pv = LOG.filter(function (a) { return a.p === d.p; })[0], msg = 'السيت الأول من اتنين بالكتير. ' + ((S.claim || {})[d.p] ? 'دي الخطوة اللي اخترتها.' : 'دي أول خطوة في المهارة.');
+    if (pv) msg = 'السيت التاني والأخير في المهارة دي. ' + (step.n > pv.n ? 'عديت اللي قبلها، جرب دي.' : 'نرجع خطوة عشان نثبت مستواك.');
+    main.appendChild(el('p', 'need', msg));
+  }
+  main.appendChild(el('p', 'need', claims(d.p) ? 'هات أقصى رقم نضيف عندك في سيت واحد، ووقف قبل ما الفورم يبوظ.' : T['Placement Test Hint']));
   main.appendChild(el('p', 'need', T['Placement Rest Hint'] || ''));
   var nd = el('p', 'need'); nd.appendChild(document.createTextNode(T['Placement Need'] + ' ')); nd.appendChild(el('b', '', passOf(step) + ' ' + (step.m === 'S' ? T['Placement Sec Unit'] : T['Placement Rep Unit']))); main.appendChild(nd);
   if (step.std) { var sd = el('div', 'std'); sd.appendChild(el('b', '', T['Placement Standard'] + ' ')); sd.appendChild(document.createTextNode(stdText(step))); main.appendChild(sd); }
@@ -475,6 +524,7 @@ function vTests() {
   cant.onclick = function () { answer(0); };
   bk.onclick = function () { back(); };
   easy.onclick = function () { answer(passOf(step)); };   
+  nx.style.flex = '1 0 100%'; [easy, cant, bk].forEach(function (b) { b.style.flex = '1 1 auto'; b.style.padding = '12px 10px'; b.style.fontSize = '16px'; });
   bt.appendChild(nx); bt.appendChild(easy); bt.appendChild(cant); bt.appendChild(bk); root.appendChild(bt);
   window.scrollTo(0, 0); try { inp.focus(); } catch (e) {}
 }
@@ -496,9 +546,11 @@ function vRest(p, secs) {
 }
 function vTestsErr() { var e = root.querySelector('.err'); if (e) e.textContent = S.err; }
 function back() {
+  var cq = derive(activeList());
+  if (cq.type === 'q' && !cq.claim && claims(cq.p) && cq.qn === 1 && (S.claim || {})[cq.p] !== undefined) { delete S.claim[cq.p]; saveProg(); return go('tests'); }
   if (!LOG.length) return go(S.part === 2 ? 'pick' : 'safety');
   var last = LOG[LOG.length - 1];
-  if (last.d) { while (LOG.length && LOG[LOG.length - 1].d && LOG[LOG.length - 1].p === last.p) LOG.pop(); if (S.wset) S.wset[last.p] = []; } else LOG.pop();
+  if (last.d) { while (LOG.length && LOG[LOG.length - 1].d && LOG[LOG.length - 1].p === last.p) LOG.pop(); if (S.wset) S.wset[last.p] = []; } else { LOG.pop(); if (S.again) delete S.again[last.p]; }
   saveProg(); go('tests');
 }
 function vCat() {
@@ -506,7 +558,7 @@ function vCat() {
   root.appendChild(el('p', 'muted', T['Placement Cat Help']));
   Object.keys(CFG.cats).forEach(function (k) {
     var b = el('button', 'btn', T[CFG.cats[k].text] || k); b.style.width = '100%'; b.style.marginTop = '12px';
-    b.onclick = function () { S.cat = k; S.wtrain = ''; S.sel = []; S.pickDone = false; LOG = []; S.wset = {}; go('pick'); };
+    b.onclick = function () { S.cat = k; S.wtrain = ''; S.sel = []; S.pickDone = false; LOG = []; S.wset = {}; S.claim = {}; S.again = {}; go('pick'); };
     root.appendChild(b);
   });
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']); bk.onclick = function () { go('safety'); };
@@ -515,7 +567,7 @@ function vCat() {
 function vWTrain() {
   head(T[CFG.cats[S.cat].text] || S.cat);
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
-  bk.onclick = function () { S.wtrain = ''; LOG = []; S.wset = {}; go('cat'); };
+  bk.onclick = function () { S.wtrain = ''; LOG = []; S.wset = {}; S.claim = {}; S.again = {}; go('cat'); };
   root.appendChild(el('p', 'muted', 'معاك دلوقتي وزن إضافي تعلقه في العقلة أو المتوازي (حزام Dip أو Weight Vest أو شنطة)؟ لو لأ، هنختبرك في باقي الباور من غير أوزان.'));
   var y = el('button', 'btn', 'آه'), n = el('button', 'btn ghost', 'لأ');
   y.style.width = '100%'; y.style.marginTop = '12px'; n.style.width = '100%'; n.style.marginTop = '10px';
@@ -528,7 +580,7 @@ function vPick() {
   var list = offered(S.seed).filter(function (p) { return !(S.cat === 'Power' && S.wtrain === 'no' && p.indexOf('Weighted') === 0); });
   head(T[CFG.cats[S.cat].text] || S.cat);
   var bt = el('div', 'btns'), bk = el('button', 'btn ghost', T['Placement Back']);
-  bk.onclick = function () { LOG = []; S.wset = {}; go('cat'); };
+  bk.onclick = function () { LOG = []; S.wset = {}; S.claim = {}; S.again = {}; go('cat'); };
   if (!list.length) { root.appendChild(el('div', 'tip', T['Placement Nothing Offered'])); bt.appendChild(bk); root.appendChild(bt); return; }
   root.appendChild(el('p', 'muted', T['Placement Unlock Help'] || T['Placement Optional Help']));
   root.appendChild(el('p', 'need', (T['Placement Pick Max'] || '').replace('{n}', CFG.maxsel)));
@@ -538,7 +590,7 @@ function vPick() {
   nx.onclick = function () {
     S.sel = S.sel.filter(function (p) { return list.indexOf(p) >= 0; });
     if (!S.sel.length) { S.err = T['Placement Pick Min']; return render(); }
-    S.pickDone = true; LOG = []; S.wset = {}; next();
+    S.pickDone = true; LOG = []; S.wset = {}; S.claim = {}; S.again = {}; next();
   };
   bt.appendChild(nx); bt.appendChild(bk); root.appendChild(bt);
 }
@@ -563,7 +615,7 @@ function vResume() {
     nx.disabled = true;
     google.script.run.withSuccessHandler(function (r) {
       S.part = 2; S.first = r.first || ''; S.mob = r.mob || {}; S.equip = r.equip || []; S.wt = String(r.wt); S.ht = String(r.ht); S.exp = r.exp || ''; S.seed = r.got || {};
-      S.regions = []; S.heart = ''; S.consent = false; S.hist = ''; S.sel = []; S.cat = ''; S.pickDone = false; LOG = []; S.wset = {};
+      S.regions = []; S.heart = ''; S.consent = false; S.hist = ''; S.sel = []; S.cat = ''; S.pickDone = false; LOG = []; S.wset = {}; S.claim = {}; S.again = {};
       go('safety');
     }).withFailureHandler(function (e) { S.err = errMsg(e) || T['Placement Err Server']; S.view = 'resume'; render(); }).plResume(S.phone);
   };
@@ -576,7 +628,7 @@ function vSendFail() {
   root.appendChild(el('div', 'err', S.err || T['Placement Err Server']));
   root.appendChild(el('p', 'muted', 'إجاباتك محفوظة ومش هتتسأل تاني. اضغط جرب تاني.'));
   var b = el('button', 'btn', 'جرب تاني'); b.style.width = '100%'; b.style.marginTop = '12px'; b.onclick = function () { go('send'); };
-  var r = el('button', 'btn ghost', 'ابدأ من الأول'); r.style.width = '100%'; r.style.marginTop = '10px'; r.onclick = function () { clearProg(); LOG = []; S.wset = {}; go('intro'); };
+  var r = el('button', 'btn ghost', 'ابدأ من الأول'); r.style.width = '100%'; r.style.marginTop = '10px'; r.onclick = function () { clearProg(); LOG = []; S.wset = {}; S.claim = {}; S.again = {}; go('intro'); };
   root.appendChild(b); root.appendChild(r);
 }
 function vSend() {
